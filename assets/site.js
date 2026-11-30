@@ -1,127 +1,144 @@
-// Ahmar Hassan portfolio: routing, carousels, flow diagrams, page viewer. No dependencies.
+// Ahmar Hassan, portfolio (version C): hash routing, carousels, scrollytelling, gentle reveal and the document viewer. No dependencies.
 (function () {
   document.documentElement.classList.add('js');
   const main = document.querySelector('main');
   const stories = [...document.querySelectorAll('.story')];
+  const DOCS = JSON.parse(document.getElementById('docmeta').textContent);
   const pad = n => String(n).padStart(2, '0');
-  const pageSrc = (doc, p) => `assets/docs/${doc}/${pad(p)}.webp`;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------- routing ---------- */
+  /* ---------- routing: #case-x, #about, #more-work, or a heading inside one of them ---------- */
+  const navLinks = [...document.querySelectorAll('nav.main a[href^="#"]')];
+  function markNav(story) {
+    const key = !story ? '#' : story.id === 'about' ? '#about' : '#work';
+    navLinks.forEach(a => a.getAttribute('href') === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  }
   function route() {
     const id = decodeURIComponent(location.hash.slice(1));
-    let target = id ? document.getElementById(id) : null;
-    const story = target && (target.classList.contains('story') ? target : target.closest('.story'));
+    const target = id ? document.getElementById(id) : null;
+    if (target && !main.contains(target)) { target.scrollIntoView(); return; }   // footer: stay on the current page
+    const story = target && target.closest('.story');
     stories.forEach(s => s.classList.toggle('on', s === story));
     main.classList.toggle('case-open', !!story);
-    if (story) {
-      document.title = story.dataset.title + ' | Ahmar Hassan';
-      requestAnimationFrame(() => {
-        if (target === story) { window.scrollTo(0, 0); story.querySelector('h1').focus({ preventScroll: true }); }
-        else target.scrollIntoView();
-        story.querySelectorAll('.carousel,.flow').forEach(sync);
-      });
-    } else {
-      document.title = document.body.dataset.title;
-      if (target) requestAnimationFrame(() => target.scrollIntoView());
-      else if (!id) window.scrollTo(0, 0);
-    }
+    markNav(story);
+    document.title = story ? `${story.dataset.title} | Ahmar Hassan` : document.body.dataset.title;
+    requestAnimationFrame(() => {
+      if (story && target === story) { window.scrollTo(0, 0); story.querySelector('h1').focus({ preventScroll: true }); }
+      else if (target) target.scrollIntoView();
+      else window.scrollTo(0, 0);
+      if (story) story.querySelectorAll('.carousel').forEach(sync);
+    });
   }
   window.addEventListener('hashchange', route);
+  document.querySelector('.skip').addEventListener('click', e => {
+    e.preventDefault();
+    const h1 = (stories.find(s => s.classList.contains('on')) || document.getElementById('home')).querySelector('h1');
+    h1.focus(); h1.scrollIntoView();
+  });
 
-  /* ---------- carousels and flows share one scroller ---------- */
-  function slides(box) { return [...box.querySelector('.track').children]; }
+  /* ---------- carousels ---------- */
+  const slides = box => [...box.querySelector('.track').children];
   function current(box) {
-    const tr = box.querySelector('.track');
-    const list = slides(box);
-    const x = tr.scrollLeft + 4;
+    const tr = box.querySelector('.track'), list = slides(box), x = tr.scrollLeft + 4;
     let i = 0;
     list.forEach((s, k) => { if (s.offsetLeft - tr.offsetLeft <= x) i = k; });
     if (tr.scrollLeft + tr.clientWidth >= tr.scrollWidth - 4) i = list.length - 1;
     return i;
   }
   function go(box, i) {
-    const tr = box.querySelector('.track');
-    const list = slides(box);
+    const tr = box.querySelector('.track'), list = slides(box);
     i = Math.max(0, Math.min(list.length - 1, i));
-    tr.scrollTo({ left: list[i].offsetLeft - tr.offsetLeft, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    tr.scrollTo({ left: list[i].offsetLeft - tr.offsetLeft, behavior: reduced() ? 'auto' : 'smooth' });
   }
   function sync(box) {
-    const list = slides(box);
-    const i = current(box);
-    const c = box.querySelector('.count'); if (c) c.textContent = `${i + 1} / ${list.length}`;
-    const prev = box.querySelector('[data-prev]'), next = box.querySelector('[data-next]');
-    if (prev) prev.disabled = i === 0;
-    if (next) next.disabled = i === list.length - 1;
-    box.querySelectorAll('.flowmap li').forEach((li, k) => {
-      li.classList.toggle('on', k === i); li.classList.toggle('done', k < i);
-      li.querySelector('button').setAttribute('aria-current', k === i ? 'step' : 'false');
-    });
-    const map = box.querySelector('.flowmap'), on = map && map.children[i];
-    if (on && map.scrollWidth > map.clientWidth) map.scrollTo({ left: on.offsetLeft - map.offsetLeft - 24, behavior: 'smooth' });
+    const list = slides(box), i = current(box);
+    box.querySelector('.count').textContent = `${i + 1} of ${list.length}`;
+    box.querySelector('[data-prev]').disabled = i === 0;
+    box.querySelector('[data-next]').disabled = i === list.length - 1;
   }
-  document.querySelectorAll('.carousel,.flow').forEach(box => {
+  document.querySelectorAll('.carousel').forEach(box => {
     const tr = box.querySelector('.track');
     let t; tr.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => sync(box), 60); }, { passive: true });
-    box.querySelector('[data-prev]')?.addEventListener('click', () => go(box, current(box) - 1));
-    box.querySelector('[data-next]')?.addEventListener('click', () => go(box, current(box) + 1));
-    box.querySelectorAll('.flowmap button').forEach((b, k) => b.addEventListener('click', () => go(box, k)));
-    tr.tabIndex = 0;
+    box.querySelector('[data-prev]').addEventListener('click', () => go(box, current(box) - 1));
+    box.querySelector('[data-next]').addEventListener('click', () => go(box, current(box) + 1));
     tr.addEventListener('keydown', e => {
       if (e.key === 'ArrowRight') { e.preventDefault(); go(box, current(box) + 1); }
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(box, current(box) - 1); }
     });
     sync(box);
   });
-  window.addEventListener('resize', () => document.querySelectorAll('.carousel,.flow').forEach(sync));
+  window.addEventListener('resize', () => document.querySelectorAll('.carousel').forEach(sync));
 
-  /* ---------- page viewer ---------- */
+  /* ---------- document viewer ---------- */
   const dlg = document.getElementById('viewer');
-  const vImg = dlg.querySelector('img'), vTitle = dlg.querySelector('.vtitle'), vCount = dlg.querySelector('.vcount'), vPdf = dlg.querySelector('.vpdf');
-  let state = null, opener = null;
-  function show() {
-    vImg.src = pageSrc(state.doc, state.page);
-    vImg.alt = `${state.name}, page ${state.page}`;
-    vTitle.textContent = state.name;
-    vCount.textContent = `Page ${state.page} of ${state.total}`;
-    vPdf.hidden = !state.pdf; if (state.pdf) vPdf.href = state.pdf;
-    dlg.querySelector('[data-vprev]').disabled = state.page <= 1;
-    dlg.querySelector('[data-vnext]').disabled = state.page >= state.total;
+  const vImg = dlg.querySelector('.v-stage img'), vTitle = dlg.querySelector('.v-title'), vCount = dlg.querySelector('.v-count');
+  const vPdf = dlg.querySelector('.v-pdf'), stage = dlg.querySelector('.v-stage');
+  const ZOOM = [1, 1.5, 2, 3];
+  let st = null, opener = null, z = 0, fitW = 0;
+  function applyZoom() {
+    dlg.classList.toggle('zoomed', z > 0);
+    vImg.style.width = z > 0 ? Math.round(fitW * ZOOM[z]) + 'px' : '';
+    dlg.querySelector('[data-vzout]').disabled = z === 0;
+    dlg.querySelector('[data-vzin]').disabled = z === ZOOM.length - 1;
   }
+  function measureFit() { const keep = z; z = 0; applyZoom(); fitW = vImg.getBoundingClientRect().width; z = keep; applyZoom(); }
+  function show() {
+    const m = DOCS[st.doc];
+    vImg.onload = measureFit;
+    vImg.src = `assets/docs/${st.doc}/${pad(st.page)}.webp`;
+    vImg.alt = (m.alts && m.alts[st.page]) || `${m.name}, page ${st.page}`;
+    vTitle.textContent = m.name;
+    vCount.textContent = `Page ${st.page} of ${m.total}`;
+    vPdf.hidden = !m.pdf; if (m.pdf) vPdf.href = m.pdf;
+    dlg.querySelector('[data-vprev]').disabled = st.page <= 1;
+    dlg.querySelector('[data-vnext]').disabled = st.page >= m.total;
+    stage.scrollTo(0, 0);
+  }
+  const step = d => { const n = st.page + d; if (n >= 1 && n <= DOCS[st.doc].total) { st.page = n; show(); } };
+  const zoom = d => { z = Math.max(0, Math.min(ZOOM.length - 1, z + d)); applyZoom(); };
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-doc][data-page]');
-    if (!b) return;
+    if (!b || e.ctrlKey || e.metaKey || e.shiftKey) return;   // modified clicks open the file itself
     e.preventDefault();
-    opener = b;
-    state = { doc: b.dataset.doc, page: +b.dataset.page, total: +b.dataset.total, name: b.dataset.name, pdf: b.dataset.pdf };
-    dlg.classList.remove('zoom');
-    show(); dlg.showModal();
+    opener = b; st = { doc: b.dataset.doc, page: +b.dataset.page }; z = 0;
+    show(); applyZoom();
+    document.documentElement.classList.add('modal-open');
+    dlg.showModal();
   });
-  dlg.querySelector('[data-vprev]').addEventListener('click', () => { state.page--; show(); });
-  dlg.querySelector('[data-vnext]').addEventListener('click', () => { state.page++; show(); });
+  dlg.querySelector('[data-vprev]').addEventListener('click', () => step(-1));
+  dlg.querySelector('[data-vnext]').addEventListener('click', () => step(1));
+  dlg.querySelector('[data-vzin]').addEventListener('click', () => zoom(1));
+  dlg.querySelector('[data-vzout]').addEventListener('click', () => zoom(-1));
   dlg.querySelector('[data-vclose]').addEventListener('click', () => dlg.close());
-  vImg.addEventListener('click', () => dlg.classList.toggle('zoom'));
   dlg.addEventListener('keydown', e => {
-    if (e.key === 'ArrowRight' && state.page < state.total) { state.page++; show(); }
-    if (e.key === 'ArrowLeft' && state.page > 1) { state.page--; show(); }
+    if (z > 0 && e.target === stage) return;   // zoomed: arrow keys pan the page image
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    if (e.key === '+' || e.key === '=') zoom(1);
+    if (e.key === '-') zoom(-1);
   });
-  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.classList.contains('vimg')) dlg.close(); });
-  dlg.addEventListener('close', () => { if (opener) opener.focus(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target === stage) dlg.close(); });
+  dlg.addEventListener('close', () => { document.documentElement.classList.remove('modal-open'); if (opener) opener.focus(); });
+  window.addEventListener('resize', () => { if (dlg.open) measureFit(); });
 
-  /* ---------- scrollytelling ---------- */
+  /* ---------- scrollytelling: every line stays readable; only the pinned slide changes ---------- */
   document.querySelectorAll('.scrolly').forEach(sc => {
-    const beats = [...sc.querySelectorAll('.beat')], frames = [...sc.querySelectorAll('.sc-frame button')], count = sc.querySelector('.sc-count');
+    const beats = [...sc.querySelectorAll('.beat')], frames = [...sc.querySelectorAll('.sc-frame a')], count = sc.querySelector('.sc-count');
     const show = b => {
       beats.forEach(x => x.classList.toggle('on', x === b));
-      const n = +b.dataset.slide;
-      frames.forEach(f => f.classList.toggle('on', +f.dataset.page === n));
-      if (count) count.textContent = `${b.dataset.k} / ${b.dataset.n}`;
+      frames.forEach(f => {
+        const on = +f.dataset.page === +b.dataset.slide;
+        f.classList.toggle('on', on); f.tabIndex = on ? 0 : -1; f.setAttribute('aria-hidden', on ? 'false' : 'true');
+      });
+      count.textContent = `${b.dataset.k} of ${b.dataset.n}`;
     };
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) show(e.target); }), { rootMargin: matchMedia('(max-width:820px)').matches ? '-62% 0px -30% 0px' : '-45% 0px -45% 0px' });
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) show(e.target); }),
+      { rootMargin: matchMedia('(max-width: 900px)').matches ? '-58% 0px -30% 0px' : '-45% 0px -45% 0px' });
     beats.forEach(b => io.observe(b));
-    if (beats[0]) show(beats[0]);
+    show(beats[0]);
   });
 
-  /* ---------- gentle reveal ---------- */
+  /* ---------- gentle reveal (version A) ---------- */
   const rv = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); rv.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
   document.querySelectorAll('.rv').forEach(el => rv.observe(el));
 
