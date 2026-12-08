@@ -7,6 +7,14 @@
   const pad = n => String(n).padStart(2, '0');
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* ---------- visitor counts (GoatCounter, no cookies): one page view per page shown, plus a few named events ---------- */
+  const gcQueue = [];
+  const track = o => { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count(o); else gcQueue.push(o); };
+  const gcs = document.getElementById('gcscript');
+  if (gcs) gcs.addEventListener('load', () => gcQueue.splice(0).forEach(o => window.goatcounter.count(o)));
+  const ev = (path, title) => track({ path, title, event: true });
+  let lastView = null;
+
   /* ---------- routing: #case-x, #about, #more-work, or a heading inside one of them ---------- */
   const navLinks = [...document.querySelectorAll('nav.main a[href^="#"]')];
   function markNav(story) {
@@ -22,6 +30,8 @@
     main.classList.toggle('case-open', !!story);
     markNav(story);
     document.title = story ? `${story.dataset.title} | Ahmar Hassan` : document.body.dataset.title;
+    const view = story ? story.id : 'home';
+    if (view !== lastView) { lastView = view; track({ path: '/' + view, title: story ? story.dataset.title : 'Home' }); }
     requestAnimationFrame(() => {
       if (story && target === story) { window.scrollTo(0, 0); story.querySelector('h1').focus({ preventScroll: true }); }
       else if (target) target.scrollIntoView();
@@ -101,6 +111,7 @@
     if (!b || e.ctrlKey || e.metaKey || e.shiftKey) return;   // modified clicks open the file itself
     e.preventDefault();
     opener = b; st = { doc: b.dataset.doc, page: +b.dataset.page }; z = 0;
+    ev(b.dataset.doc === 'Rao_Ahmar_Hassan_CV' ? 'cv-view' : 'doc/' + b.dataset.doc, 'Opened: ' + DOCS[b.dataset.doc].name);
     show(); applyZoom();
     document.documentElement.classList.add('modal-open');
     dlg.showModal();
@@ -137,6 +148,21 @@
     beats.forEach(b => io.observe(b));
     show(beats[0]);
   });
+
+  /* ---------- named events: downloads, email, LinkedIn, and reading a project to the end ---------- */
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]'); if (!a) return;
+    const h = a.getAttribute('href');
+    if (a.hasAttribute('download')) ev('download/' + h.split('/').pop(), 'Downloaded: ' + h.split('/').pop());
+    else if (h.startsWith('mailto:')) ev('email', 'Clicked email');
+    else if (h.includes('linkedin.com')) ev('linkedin', 'Clicked LinkedIn');
+  });
+  const ends = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    const s = e.target.closest('.story'); if (!s || !s.classList.contains('on')) return;
+    ev('read-to-end/' + s.id, 'Read to the end: ' + s.dataset.title); ends.unobserve(e.target);
+  }), { threshold: 0.2 });
+  document.querySelectorAll('.story .next').forEach(n => ends.observe(n));
 
   /* ---------- gentle reveal (version A) ---------- */
   const rv = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); rv.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
